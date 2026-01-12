@@ -99,6 +99,8 @@ Kinetic follows a **calm • warm • ethical • empowering • minimal** desig
 - MPU6050 6-axis IMU sensor
 - Physical Android/iOS device (BLE doesn't work on simulators)
 
+For detailed hardware specifications, 3D printable files, and assembly instructions, see the [hardware documentation](./hardware/README.md).
+
 ### Wiring (ESP32-C3 SuperMini)
 ```
 MPU6050    ESP32-C3
@@ -272,6 +274,11 @@ kinetic/
 │   ├── scripts/               # Deployment scripts
 │   ├── test/                  # Contract tests
 │   └── sketch.ino             # ESP32-C3 firmware
+├── hardware/                  # Hardware design files
+│   ├── kinetic.step           # 3D CAD model (STEP format)
+│   ├── kinetic.stl            # 3D printable STL file
+│   ├── kinetic Drawing v1.pdf # Technical drawings
+│   └── README.md              # Hardware documentation
 └── DesignDocs/               # Specifications and copywriting
 ```
 
