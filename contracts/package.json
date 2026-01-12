@@ -1,0 +1,29 @@
+{
+    "name": "kinetic-dataset-contracts",
+    "version": "1.0.0",
+    "description": "Smart contracts for Kinetic Dataset DePIN MVP",
+    "main": "index.js",
+    "scripts": {
+        "compile": "hardhat compile",
+        "test": "hardhat test",
+        "deploy:testnet": "hardhat run scripts/deploy.js --network mantleTestnet",
+        "verify": "hardhat verify --network mantleTestnet",
+        "generate-abi": "node scripts/generate-abi.js",
+        "test-contract": "node scripts/test-contract.js"
+    },
+    "devDependencies": {
+        "@nomicfoundation/hardhat-toolbox": "^4.0.0",
+        "@openzeppelin/contracts": "^4.9.3",
+        "hardhat": "^2.19.0",
+        "dotenv": "^16.3.1"
+    },
+    "keywords": [
+        "depin",
+        "dataset",
+        "blockchain",
+        "erc1155",
+        "smart-contracts"
+    ],
+    "author": "Kinetic Team",
+    "license": "MIT"
+}

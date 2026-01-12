@@ -1,0 +1,99 @@
+name: Dataset Curation Pipeline
+
+on:
+  # Run daily at 2 AM UTC
+  schedule:
+    - cron: '0 2 * * *'
+  
+  # Allow manual triggering
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Run in dry-run mode (no files modified)'
+        required: false
+        default: 'false'
+        type: boolean
+      force:
+        description: 'Force processing of all sessions'
+        required: false
+        default: 'false'
+        type: boolean
+
+jobs:
+  curate:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        token: ${{ secrets.GITHUB_TOKEN }}
+    
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '18'
+        cache: 'npm'
+        cache-dependency-path: web/package-lock.json
+    
+    - name: Install dependencies
+      run: |
+        cd web
+        npm ci
+    
+    - name: Run dataset curation
+      env:
+        NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+        SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      run: |
+        cd web
+        node scripts/curate-dataset.js \
+          ${{ github.event.inputs.dry_run == 'true' && '--dry-run' || '' }} \
+          ${{ github.event.inputs.force == 'true' && '--force' || '' }}
+    
+    - name: Commit and push changes
+      if: github.event.inputs.dry_run != 'true'
+      run: |
+        cd web
+        git config --local user.email "action@github.com"
+        git config --local user.name "GitHub Action"
+        
+        # Check if there are changes to commit
+        if git diff --quiet dataset/; then
+          echo "No changes to commit"
+        else
+          git add dataset/
+          git commit -m "chore: update dataset curation $(date -u +%Y-%m-%d)"
+          git push
+        fi
+    
+    - name: Create release
+      if: github.event.inputs.dry_run != 'true' && github.ref == 'refs/heads/main'
+      uses: actions/create-release@v1
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      with:
+        tag_name: dataset-v${{ github.run_number }}
+        release_name: Dataset Release v${{ github.run_number }}
+        body: |
+          Automated dataset curation release
+          
+          This release contains the latest curated finger motion dataset.
+          
+          **Dataset Statistics:**
+          - Generated: ${{ steps.date.outputs.date }}
+          - Workflow Run: ${{ github.run_number }}
+          
+          See the dataset/ directory for the complete dataset and metadata.
+        draft: false
+        prerelease: false
+    
+    - name: Upload dataset artifacts
+      if: always()
+      uses: actions/upload-artifact@v3
+      with:
+        name: dataset-${{ github.run_number }}
+        path: |
+          web/dataset/
+          !web/dataset/sessions/.gitkeep
+        retention-days: 30

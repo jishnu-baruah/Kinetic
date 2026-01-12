@@ -1,0 +1,13 @@
+{
+    "dataset_info": {
+        "name": "Kinetic Finger Motion Dataset",
+        "version": "1.0.0",
+        "created": "2024-01-01T00:00:00Z",
+        "last_updated": "2024-01-01T00:00:00Z",
+        "total_sessions": 0,
+        "total_contributors": 0,
+        "total_duration_hours": 0,
+        "quality_threshold": 0.7
+    },
+    "sessions": []
+}

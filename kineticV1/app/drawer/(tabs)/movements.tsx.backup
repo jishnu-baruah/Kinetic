@@ -1,0 +1,788 @@
+import React, { useState, useCallback } from 'react';
+import {
+    View,
+    Text,
+    StyleSheet,
+    ScrollView,
+    TouchableOpacity,
+    RefreshControl,
+    Alert,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { router, useFocusEffect } from 'expo-router';
+import { SectionIcon } from '../../../components/SectionIcon';
+import { MotionSession, UserStats } from '../../../types';
+import { SessionStorage } from '../../../utils/storage';
+
+// Colors from design system
+const colors = {
+    background: '#0a0a0f',
+    foreground: '#ffffff',
+    card: '#1a1a1f',
+    cardForeground: '#ffffff',
+    primary: '#9333ea',
+    primaryForeground: '#ffffff',
+    accent: '#06b6d4',
+    destructive: '#ef4444',
+    success: '#10b981',
+    warning: '#f59e0b',
+    gray: {
+        400: '#9ca3af',
+        500: '#6b7280',
+        600: '#4b5563',
+        700: '#374151',
+        800: '#1f2937',
+    },
+    purple: {
+        300: '#c084fc',
+        500: '#a855f7',
+        600: '#9333ea',
+        700: '#7c3aed',
+    }
+};
+
+export default function MovementsScreen() {
+    const [sessions, setSessions] = useState<MotionSession[]>([]);
+    const [stats, setStats] = useState<UserStats>({
+        totalSessions: 0,
+        totalMinutes: 0,
+        currentStreak: 0,
+        longestStreak: 0,
+    });
+    const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
+    const [selectedSessions, setSelectedSessions] = useState<Set<string>>(new Set());
+    const [isSelectionMode, setIsSelectionMode] = useState(false);
+    const [sortBy, setSortBy] = useState<'date' | 'duration' | 'quality' | 'points'>('date');
+
+    const sortSessions = useCallback((sessionList: MotionSession[], sortType: typeof sortBy) => {
+        return [...sessionList].sort((a, b) => {
+            switch (sortType) {
+                case 'date':
+                    return b.recordedAt.getTime() - a.recordedAt.getTime();
+                case 'duration':
+                    return b.duration - a.duration;
+                case 'quality':
+                    return b.quality - a.quality;
+                case 'points':
+                    return b.pointsEarned - a.pointsEarned;
+                default:
+                    return b.recordedAt.getTime() - a.recordedAt.getTime();
+            }
+        });
+    }, []);
+
+    const loadSessions = useCallback(async () => {
+        try {
+            const loadedSessions = await SessionStorage.getSessions();
+            // Sort sessions based on current sort preference
+            const sortedSessions = sortSessions(loadedSessions, sortBy);
+            setSessions(sortedSessions);
+            calculateStats(sortedSessions);
+        } catch (error) {
+            console.error('Error loading sessions:', error);
+        } finally {
+            setLoading(false);
+            setRefreshing(false);
+        }
+    }, [sortBy, sortSessions]);
+
+    // Load sessions when screen comes into focus
+    useFocusEffect(
+        useCallback(() => {
+            loadSessions();
+        }, [loadSessions])
+    );
+
+    const calculateStats = (sessionList: MotionSession[]) => {
+        const totalSessions = sessionList.length;
+        const totalMinutes = Math.round(
+            sessionList.reduce((sum, session) => sum + session.duration, 0) / 60
+        );
+
+        // Calculate streak (consecutive days with sessions)
+        let currentStreak = 0;
+        let longestStreak = 0;
+        let tempStreak = 0;
+
+        if (sessionList.length > 0) {
+            // Group sessions by date
+            const sessionsByDate = new Map<string, MotionSession[]>();
+            sessionList.forEach(session => {
+                const dateKey = session.recordedAt.toDateString();
+                if (!sessionsByDate.has(dateKey)) {
+                    sessionsByDate.set(dateKey, []);
+                }
+                sessionsByDate.get(dateKey)!.push(session);
+            });
+
+            // Calculate streaks
+            const dates = Array.from(sessionsByDate.keys()).sort((a, b) =>
+                new Date(b).getTime() - new Date(a).getTime()
+            );
+
+            let previousDate: Date | null = null;
+            for (const dateStr of dates) {
+                const currentDate = new Date(dateStr);
+
+                if (previousDate === null) {
+                    // First date
+                    tempStreak = 1;
+                    currentStreak = 1;
+                } else {
+                    const daysDiff = Math.floor(
+                        (previousDate.getTime() - currentDate.getTime()) / (1000 * 60 * 60 * 24)
+                    );
+
+                    if (daysDiff === 1) {
+                        // Consecutive day
+                        tempStreak++;
+                        if (previousDate.toDateString() === new Date().toDateString() ||
+                            dates.indexOf(dateStr) === 0) {
+                            currentStreak = tempStreak;
+                        }
+                    } else {
+                        // Streak broken
+                        longestStreak = Math.max(longestStreak, tempStreak);
+                        tempStreak = 1;
+                        if (dates.indexOf(dateStr) === 0) {
+                            currentStreak = 1;
+                        }
+                    }
+                }
+
+                previousDate = currentDate;
+            }
+
+            longestStreak = Math.max(longestStreak, tempStreak);
+
+            // Check if current streak is still active (last session was today or yesterday)
+            const lastSessionDate = new Date(dates[0]);
+            const today = new Date();
+            const daysSinceLastSession = Math.floor(
+                (today.getTime() - lastSessionDate.getTime()) / (1000 * 60 * 60 * 24)
+            );
+
+            if (daysSinceLastSession > 1) {
+                currentStreak = 0;
+            }
+        }
+
+        setStats({
+            totalSessions,
+            totalMinutes,
+            currentStreak,
+            longestStreak,
+        });
+    };
+
+    const onRefresh = () => {
+        setRefreshing(true);
+        loadSessions();
+    };
+
+    const handleSessionPress = (session: MotionSession) => {
+        if (isSelectionMode) {
+            toggleSessionSelection(session.id);
+        } else {
+            router.push({
+                pathname: '/modals/session-detail',
+                params: { sessionId: session.id },
+            });
+        }
+    };
+
+    const toggleSessionSelection = (sessionId: string) => {
+        const newSelection = new Set(selectedSessions);
+        if (newSelection.has(sessionId)) {
+            newSelection.delete(sessionId);
+        } else {
+            newSelection.add(sessionId);
+        }
+        setSelectedSessions(newSelection);
+    };
+
+    const enterSelectionMode = () => {
+        setIsSelectionMode(true);
+        setSelectedSessions(new Set());
+    };
+
+    const exitSelectionMode = () => {
+        setIsSelectionMode(false);
+        setSelectedSessions(new Set());
+    };
+
+    const selectAllSessions = () => {
+        setSelectedSessions(new Set(sessions.map(s => s.id)));
+    };
+
+    const deleteSelectedSessions = () => {
+        if (selectedSessions.size === 0) return;
+
+        Alert.alert(
+            'Delete Sessions',
+            `Are you sure you want to delete ${selectedSessions.size} session${selectedSessions.size > 1 ? 's' : ''}? This action cannot be undone.`,
+            [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                    text: 'Delete',
+                    style: 'destructive',
+                    onPress: async () => {
+                        try {
+                            // Delete sessions one by one
+                            for (const sessionId of selectedSessions) {
+                                await SessionStorage.deleteSession(sessionId);
+                            }
+                            // Reload sessions
+                            await loadSessions();
+                            exitSelectionMode();
+                        } catch (error) {
+                            console.error('Error deleting sessions:', error);
+                            Alert.alert('Error', 'Could not delete sessions.');
+                        }
+                    },
+                },
+            ]
+        );
+    };
+
+    const changeSortOrder = (newSortBy: typeof sortBy) => {
+        setSortBy(newSortBy);
+        const sortedSessions = sortSessions(sessions, newSortBy);
+        setSessions(sortedSessions);
+    };
+
+    const formatTime = (seconds: number): string => {
+        const mins = Math.floor(seconds / 60);
+        const secs = seconds % 60;
+        return `${mins}:${secs.toString().padStart(2, '0')}`;
+    };
+
+    const formatDate = (date: Date): string => {
+        const today = new Date();
+        const yesterday = new Date(today);
+        yesterday.setDate(yesterday.getDate() - 1);
+
+        if (date.toDateString() === today.toDateString()) {
+            return 'Today';
+        } else if (date.toDateString() === yesterday.toDateString()) {
+            return 'Yesterday';
+        } else {
+            return date.toLocaleDateString('en-US', {
+                month: 'short',
+                day: 'numeric',
+                year: date.getFullYear() !== today.getFullYear() ? 'numeric' : undefined,
+            });
+        }
+    };
+
+    const renderEmptyState = () => (
+        <View style={styles.emptyContainer}>
+            <SectionIcon name="analytics-outline" color={colors.gray[500]} size={64} />
+            <Text style={styles.emptyTitle}>No Sessions Yet</Text>
+            <Text style={styles.emptySubtitle}>
+                You haven&apos;t recorded any movements yet —
+                your journey starts with your first session ✨
+            </Text>
+            <TouchableOpacity
+                style={styles.emptyButton}
+                onPress={() => router.push('/record')}
+            >
+                <SectionIcon name="add-circle-outline" color={colors.primaryForeground} size={20} />
+                <Text style={styles.emptyButtonText}>Start Recording</Text>
+            </TouchableOpacity>
+        </View>
+    );
+
+    const renderSessionCard = (session: MotionSession) => {
+        const isSelected = selectedSessions.has(session.id);
+
+        return (
+            <TouchableOpacity
+                key={session.id}
+                style={[
+                    styles.sessionCard,
+                    isSelected && styles.sessionCardSelected
+                ]}
+                onPress={() => handleSessionPress(session)}
+                onLongPress={() => {
+                    if (!isSelectionMode) {
+                        enterSelectionMode();
+                        toggleSessionSelection(session.id);
+                    }
+                }}
+                activeOpacity={0.7}
+            >
+                {isSelectionMode && (
+                    <View style={styles.selectionIndicator}>
+                        <SectionIcon
+                            name={isSelected ? "checkmark-circle" : "ellipse-outline"}
+                            color={isSelected ? colors.primary : colors.gray[500]}
+                            size={24}
+                        />
+                    </View>
+                )}
+
+                <View style={[styles.sessionContent, isSelectionMode && styles.sessionContentWithSelection]}>
+                    <View style={styles.sessionHeader}>
+                        <View style={styles.sessionInfo}>
+                            <Text style={styles.sessionTitle}>
+                                {session.hand} {session.finger}
+                            </Text>
+                            <Text style={styles.sessionDate}>
+                                {formatDate(session.recordedAt)} • {formatTime(session.duration)}
+                            </Text>
+                        </View>
+                        <View style={styles.sessionMeta}>
+                            <View style={styles.qualityContainer}>
+                                {[1, 2, 3, 4, 5].map((star) => (
+                                    <SectionIcon
+                                        key={star}
+                                        name={star <= session.quality ? "star" : "star-outline"}
+                                        color={star <= session.quality ? colors.warning : colors.gray[600]}
+                                        size={12}
+                                    />
+                                ))}
+                            </View>
+                            <Text style={[styles.pointsText, { color: colors.success }]}>
+                                +{session.pointsEarned}
+                            </Text>
+                        </View>
+                    </View>
+
+                    <View style={styles.sessionStats}>
+                        <View style={styles.statItem}>
+                            <SectionIcon name="pulse-outline" color={colors.accent} size={16} />
+                            <Text style={styles.statText}>{session.data.length} points</Text>
+                        </View>
+                        <View style={styles.statItem}>
+                            <SectionIcon name="time-outline" color={colors.gray[400]} size={16} />
+                            <Text style={styles.statText}>
+                                {session.recordedAt.toLocaleTimeString('en-US', {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                })}
+                            </Text>
+                        </View>
+                        {session.notes && (
+                            <View style={styles.statItem}>
+                                <SectionIcon name="document-text-outline" color={colors.gray[400]} size={16} />
+                                <Text style={styles.statText}>Has notes</Text>
+                            </View>
+                        )}
+                    </View>
+                </View>
+            </TouchableOpacity>
+        );
+    };
+
+    if (loading) {
+        return (
+            <SafeAreaView style={styles.container}>
+                <View style={styles.loadingContainer}>
+                    <Text style={styles.loadingText}>Loading sessions...</Text>
+                </View>
+            </SafeAreaView>
+        );
+    }
+
+    return (
+        <SafeAreaView style={styles.container}>
+            <View style={styles.header}>
+                {isSelectionMode ? (
+                    <>
+                        <View style={styles.selectionHeader}>
+                            <TouchableOpacity style={styles.cancelButton} onPress={exitSelectionMode}>
+                                <SectionIcon name="close-outline" color={colors.gray[400]} size={20} />
+                                <Text style={styles.cancelText}>Cancel</Text>
+                            </TouchableOpacity>
+                            <Text style={styles.selectionCount}>
+                                {selectedSessions.size} selected
+                            </Text>
+                            <View style={styles.selectionActions}>
+                                <TouchableOpacity
+                                    style={styles.selectAllButton}
+                                    onPress={selectAllSessions}
+                                >
+                                    <Text style={styles.selectAllText}>All</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    style={[styles.deleteButton, { opacity: selectedSessions.size > 0 ? 1 : 0.5 }]}
+                                    onPress={deleteSelectedSessions}
+                                    disabled={selectedSessions.size === 0}
+                                >
+                                    <SectionIcon name="trash-outline" color={colors.destructive} size={20} />
+                                </TouchableOpacity>
+                            </View>
+                        </View>
+                    </>
+                ) : (
+                    <>
+                        <Text style={styles.title}>My Movements</Text>
+                        <View style={styles.headerActions}>
+                            <TouchableOpacity
+                                style={styles.selectButton}
+                                onPress={enterSelectionMode}
+                            >
+                                <SectionIcon name="checkmark-circle-outline" color={colors.gray[400]} size={20} />
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                style={styles.recordButton}
+                                onPress={() => router.push('/record')}
+                            >
+                                <SectionIcon name="add-outline" color={colors.primaryForeground} size={20} />
+                            </TouchableOpacity>
+                        </View>
+                    </>
+                )}
+            </View>
+
+            <ScrollView
+                style={styles.content}
+                contentContainerStyle={styles.contentContainer}
+                refreshControl={
+                    <RefreshControl
+                        refreshing={refreshing}
+                        onRefresh={onRefresh}
+                        tintColor={colors.primary}
+                    />
+                }
+            >
+                {/* Stats Cards */}
+                <View style={styles.statsContainer}>
+                    <View style={styles.statsGrid}>
+                        <View style={styles.statCard}>
+                            <SectionIcon name="analytics-outline" color={colors.accent} size={20} />
+                            <Text style={styles.statValue}>{stats.totalSessions}</Text>
+                            <Text style={styles.statLabel}>Total Sessions</Text>
+                        </View>
+                        <View style={styles.statCard}>
+                            <SectionIcon name="time-outline" color={colors.purple[500]} size={20} />
+                            <Text style={styles.statValue}>{stats.totalMinutes}m</Text>
+                            <Text style={styles.statLabel}>Total Time</Text>
+                        </View>
+                        <View style={styles.statCard}>
+                            <SectionIcon name="flame-outline" color={colors.warning} size={20} />
+                            <Text style={styles.statValue}>{stats.currentStreak}</Text>
+                            <Text style={styles.statLabel}>Current Streak</Text>
+                        </View>
+                        <View style={styles.statCard}>
+                            <SectionIcon name="trophy-outline" color={colors.success} size={20} />
+                            <Text style={styles.statValue}>{stats.longestStreak}</Text>
+                            <Text style={styles.statLabel}>Best Streak</Text>
+                        </View>
+                    </View>
+                </View>
+
+                {/* Sort Controls */}
+                {!isSelectionMode && sessions.length > 0 && (
+                    <View style={styles.sortContainer}>
+                        <Text style={styles.sortLabel}>Sort by:</Text>
+                        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.sortOptions}>
+                            {[
+                                { key: 'date', label: 'Date' },
+                                { key: 'duration', label: 'Duration' },
+                                { key: 'quality', label: 'Quality' },
+                                { key: 'points', label: 'Points' },
+                            ].map((option) => (
+                                <TouchableOpacity
+                                    key={option.key}
+                                    style={[
+                                        styles.sortOption,
+                                        sortBy === option.key && styles.sortOptionActive
+                                    ]}
+                                    onPress={() => changeSortOrder(option.key as typeof sortBy)}
+                                >
+                                    <Text style={[
+                                        styles.sortOptionText,
+                                        sortBy === option.key && styles.sortOptionTextActive
+                                    ]}>
+                                        {option.label}
+                                    </Text>
+                                </TouchableOpacity>
+                            ))}
+                        </ScrollView>
+                    </View>
+                )}
+
+                {/* Sessions List */}
+                {sessions.length === 0 ? (
+                    renderEmptyState()
+                ) : (
+                    <View style={styles.sessionsContainer}>
+                        <Text style={styles.sectionTitle}>Recent Sessions</Text>
+                        {sessions.map(renderSessionCard)}
+                    </View>
+                )}
+            </ScrollView>
+        </SafeAreaView>
+    );
+}
+
+const styles = StyleSheet.create({
+    container: {
+        flex: 1,
+        backgroundColor: colors.background,
+    },
+    header: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingHorizontal: 20,
+        paddingVertical: 16,
+        borderBottomWidth: 1,
+        borderBottomColor: colors.gray[700],
+    },
+    selectionHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flex: 1,
+    },
+    cancelButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+    },
+    cancelText: {
+        fontSize: 16,
+        color: colors.gray[400],
+    },
+    selectionCount: {
+        fontSize: 16,
+        fontWeight: '600',
+        color: colors.foreground,
+    },
+    selectionActions: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+    },
+    selectAllButton: {
+        paddingVertical: 6,
+        paddingHorizontal: 12,
+        borderRadius: 6,
+        backgroundColor: colors.gray[700],
+    },
+    selectAllText: {
+        fontSize: 14,
+        color: colors.foreground,
+        fontWeight: '500',
+    },
+    deleteButton: {
+        padding: 6,
+    },
+    headerActions: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+    },
+    selectButton: {
+        padding: 8,
+    },
+    title: {
+        fontSize: 24,
+        fontWeight: '600',
+        color: colors.foreground,
+    },
+    recordButton: {
+        backgroundColor: colors.primary,
+        padding: 8,
+        borderRadius: 8,
+    },
+    content: {
+        flex: 1,
+    },
+    contentContainer: {
+        paddingBottom: 20,
+    },
+    loadingContainer: {
+        flex: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    loadingText: {
+        fontSize: 16,
+        color: colors.gray[400],
+    },
+    statsContainer: {
+        paddingHorizontal: 20,
+        paddingTop: 20,
+        marginBottom: 8,
+    },
+    statsGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+    },
+    statCard: {
+        width: '48.5%',
+        backgroundColor: colors.card,
+        padding: 12,
+        borderRadius: 8,
+        alignItems: 'center',
+        borderWidth: 1,
+        borderColor: colors.gray[700],
+        minHeight: 80,
+        justifyContent: 'center',
+    },
+    statValue: {
+        fontSize: 18,
+        fontWeight: 'bold',
+        color: colors.foreground,
+        marginTop: 4,
+        marginBottom: 2,
+    },
+    statLabel: {
+        fontSize: 11,
+        color: colors.gray[400],
+        textAlign: 'center',
+        fontWeight: '500',
+    },
+    sessionsContainer: {
+        paddingHorizontal: 20,
+        paddingTop: 24,
+    },
+    sortContainer: {
+        paddingHorizontal: 20,
+        paddingTop: 16,
+        paddingBottom: 8,
+    },
+    sortLabel: {
+        fontSize: 14,
+        fontWeight: '600',
+        color: colors.foreground,
+        marginBottom: 8,
+    },
+    sortOptions: {
+        flexDirection: 'row',
+    },
+    sortOption: {
+        paddingVertical: 6,
+        paddingHorizontal: 12,
+        borderRadius: 16,
+        backgroundColor: colors.gray[800],
+        marginRight: 8,
+    },
+    sortOptionActive: {
+        backgroundColor: colors.primary,
+    },
+    sortOptionText: {
+        fontSize: 12,
+        color: colors.gray[400],
+        fontWeight: '500',
+    },
+    sortOptionTextActive: {
+        color: colors.primaryForeground,
+    },
+    sectionTitle: {
+        fontSize: 18,
+        fontWeight: '600',
+        color: colors.foreground,
+        marginBottom: 16,
+    },
+    sessionCard: {
+        backgroundColor: colors.card,
+        borderRadius: 12,
+        marginBottom: 12,
+        borderWidth: 1,
+        borderColor: colors.gray[700],
+        flexDirection: 'row',
+        alignItems: 'center',
+    },
+    sessionCardSelected: {
+        borderColor: colors.primary,
+        backgroundColor: colors.gray[800],
+    },
+    selectionIndicator: {
+        paddingLeft: 16,
+        paddingRight: 8,
+    },
+    sessionContent: {
+        flex: 1,
+        padding: 16,
+    },
+    sessionContentWithSelection: {
+        paddingLeft: 8,
+    },
+    sessionHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'flex-start',
+        marginBottom: 12,
+    },
+    sessionInfo: {
+        flex: 1,
+    },
+    sessionTitle: {
+        fontSize: 16,
+        fontWeight: '600',
+        color: colors.foreground,
+        textTransform: 'capitalize',
+        marginBottom: 4,
+    },
+    sessionDate: {
+        fontSize: 14,
+        color: colors.gray[400],
+    },
+    sessionMeta: {
+        alignItems: 'flex-end',
+        gap: 4,
+    },
+    qualityContainer: {
+        flexDirection: 'row',
+        gap: 2,
+    },
+    pointsText: {
+        fontSize: 14,
+        fontWeight: '600',
+    },
+    sessionStats: {
+        flexDirection: 'row',
+        gap: 16,
+    },
+    statItem: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+    },
+    statText: {
+        fontSize: 12,
+        color: colors.gray[400],
+    },
+    emptyContainer: {
+        flex: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
+        paddingHorizontal: 40,
+        paddingVertical: 60,
+    },
+    emptyTitle: {
+        fontSize: 24,
+        fontWeight: '600',
+        color: colors.foreground,
+        marginTop: 24,
+        marginBottom: 8,
+    },
+    emptySubtitle: {
+        fontSize: 16,
+        color: colors.gray[400],
+        textAlign: 'center',
+        marginBottom: 32,
+        lineHeight: 24,
+    },
+    emptyButton: {
+        backgroundColor: colors.primary,
+        paddingVertical: 12,
+        paddingHorizontal: 24,
+        borderRadius: 8,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+    },
+    emptyButtonText: {
+        color: colors.primaryForeground,
+        fontSize: 16,
+        fontWeight: '600',
+    },
+});
