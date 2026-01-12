@@ -2,6 +2,24 @@
 
 This folder contains the hardware design files and documentation for the Kinetic motion capture wearable device.
 
+## 📸 Hardware Gallery
+
+### Device Overview
+![Hardware Overview](Screenshot%202026-01-13%20030526.png)
+*Complete Kinetic wearable device showing the assembled form factor*
+
+### Component Layout & Wiring
+![Component Layout](Screenshot%202026-01-13%20030657.png)
+*ESP32-C3 and MPU6050 sensor wiring configuration*
+
+### Sensor Placement
+![Sensor Placement](Screenshot%202026-01-13%20030746.png)
+*IMU sensor positioning and orientation within the device*
+
+### Final Assembly
+![Final Assembly](Screenshot%202026-01-13%20030822.png)
+*Completed wearable device ready for motion capture*
+
 ## 📁 Contents
 
 ### Design Files
@@ -14,6 +32,8 @@ This folder contains the hardware design files and documentation for the Kinetic
 - **`Screenshot 2026-01-13 030657.png`** - Component layout and wiring diagram
 - **`Screenshot 2026-01-13 030746.png`** - Sensor placement and orientation
 - **`Screenshot 2026-01-13 030822.png`** - Final assembled device
+
+*See the [Hardware Gallery](#-hardware-gallery) section above for visual documentation of each component and assembly step.*
 
 ## 🛠️ Hardware Specifications
 

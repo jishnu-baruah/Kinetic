@@ -101,6 +101,17 @@ Kinetic follows a **calm • warm • ethical • empowering • minimal** desig
 
 For detailed hardware specifications, 3D printable files, and assembly instructions, see the [hardware documentation](./hardware/README.md).
 
+### Hardware Gallery
+<div align="center">
+
+![Kinetic Hardware Overview](hardware/Screenshot%202026-01-13%20030526.png)
+*Kinetic wearable motion capture device*
+
+![Component Wiring](hardware/Screenshot%202026-01-13%20030657.png)
+*ESP32-C3 and MPU6050 sensor configuration*
+
+</div>
+
 ### Wiring (ESP32-C3 SuperMini)
 ```
 MPU6050    ESP32-C3
